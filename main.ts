@@ -11,40 +11,54 @@
 //     frozen dev window by construction; replaying it here reproduces its
 //     Python-verified PnL exactly. Dev is ONLY a gate (PnL > $0 to race) —
 //     the schedule is never used on the unseen race window.
-//   * RACE MODE (any other bar): ONE full-size swing, built from a study of
-//     how the previous 4h race was actually won. The winner (daliang-pu,
-//     +$6.45, 20 trades) did ONE full-size swing: buy 10x$100 = $1,000 in
-//     the first bars, hold ~100 bars, sell 10x at the top. Our old v3 scalp
-//     did 10 episodes x $100 and netted -$1.55 for the same 20 trades —
-//     10x smaller capital per swing. Capital efficiency is the game, so the
-//     race mode accumulates the full $1,000 in 10x$100 slices, holds, and
-//     exits in 10 slices at ONE take-profit vs the average entry. Exactly
-//     20 trades: the guardrail minimum, all inside one swing.
+//   * RACE MODE (any other bar): TWO full-size swings, each 10x$100 = $1,000
+//     in, 10 slices out = 40 trades. Built from a study of how the previous
+//     4h race was actually won: the winner (daliang-pu, +$6.45, 20 trades)
+//     did ONE full-size swing: buy 10x$100 in the first bars, hold ~100 bars,
+//     sell 10x at the top. Our old v3 scalp did 10 episodes x $100 and netted
+//     -$1.55 for the same 20 trades — 10x smaller capital per swing. Capital
+//     efficiency is the game, so each swing accumulates the full $1,000 in
+//     10x$100 slices, holds, and exits in 10 slices at ONE take-profit vs
+//     the average entry. Two swings = 40 trades: double the 20-trade
+//     guardrail, so one rejected fill or one short swing cannot drop the
+//     entry below the bar and to $0.
 //     Entry buys ONLY on shallow dips (-30 bps vs the 30-bar high, confirmed
 //     by an uptick) — never on momentum, never chasing a new high — with a
-//     forced entry at bar 60 on a non-new-high bar and a buy-regardless
-//     fallback from bar 120, so the swing always completes. This is the
-//     lesson of our 24h v3, which sat flat 670 bars because its -200 bps
-//     dip trigger never fired in a grind-up market (deepest pullback -0.81%);
-//     a -200 bps entry is proven dead and is not used anywhere here.
-//     ONE take-profit (+70 bps vs average entry), exit in slices into
-//     strength (half-TP floor), hard time-exit from bar 220. No stop-loss,
-//     no trailing stop, no per-leg exit (all rejected with numbers in the
-//     handoff kit). If the swing accumulates fewer than 10 slices, the
-//     remaining trades are filled by a $100 scalp lane so the window still
-//     clears the >=20-trade guardrail.
+//     forced entry at relative bar 30 on a non-new-high bar and a
+//     buy-regardless fallback from relative bar 50, so every swing always
+//     completes. This is the lesson of our 24h v3, which sat flat 670 bars
+//     because its -200 bps dip trigger never fired in a grind-up market
+//     (deepest pullback -0.81%); a -200 bps entry is proven dead and is
+//     not used anywhere here. Each swing runs on a relative clock (~110
+//     bars: accumulate by 65, hold, ONE take-profit +70 bps vs average
+//     entry, exit in slices into strength (half-TP floor), hard time-exit
+//     from relative bar 95, hard sell from 100); swing 2 starts the bar
+//     swing 1's distribution completes. No stop-loss, no trailing stop,
+//     no per-leg exit (all rejected with numbers in the handoff kit).
+//     Swing 2 is sized to the cash left after swing 1 (10 slices when
+//     swing 1 broke even or better, 9 when it lost a little); any
+//     shortfall below 40 trades is filled by a $100 scalp lane, which
+//     buys regardless in the last bars if it still has to.
 //     Validated end-to-end (the shipped TypeScript, driven bar-by-bar
 //     through the exact fill model) on 51 historical 240-bar windows
 //     (41 dev sliding + 9 live 24h-tape + 1 last-race tape, including
-//     grind-up windows): 51/51 with exactly 20 trades, 0 rejected orders,
-//     mean PnL +$2.09, worst -$18.38, best +$11.22, maxDD <= 2.01%,
-//     P(paid zone, cutoff -$0.84) 73%, vs the old-v3 scalp's mean -$1.39
-//     and P(paid) 24%. A dedicated grind-up slice (24h tape bars 500-740,
-//     the regime that killed the old v3) scores +$6.01 with 20 trades.
-//     The worst windows are bull-traps (rise then fall hard); a bail rule
-//     was tested and REJECTED (it cut the worst to -$9.13 but cost more in
-//     false alarms: mean +$1.80, P(paid) 63%). The Python mirror of this
-//     exact logic reproduces the TypeScript to $0.00 on all 51 windows.
+//     grind-up windows): 51/51 with exactly 40 trades, 0 rejected orders,
+//     pooled mean PnL +$0.63, worst -$18.36, best +$14.65, maxDD <= 2.26%,
+//     P(paid zone, cutoff -$0.84) 67% (dev41 mean +$0.39, P 63%; tape9
+//     mean +$3.25, P 89%; last-race tape -$13.05; grind-up slice start 500
+//     -$0.37). The 40-trade target costs vs the one-swing design (pooled
+//     mean +$2.09, P 73% at exactly 20 trades): ~$1.46 mean and ~6pp
+//     P(paid) — the price of doubling the round-trip friction (40 slices
+//     instead of 20) and of shorter holds. Variants measured on dev41:
+//     symmetric short hold +$0.06 / P 59%; TP 50 +$0.09 / P 56%; long hold
+//     on both swings +$0.35 / P 59% but min 38 trades (FAILED the floor —
+//     swing 2's distribution ran past the window end); asymmetric hold
+//     (swing 1 long, swing 2 compact — THIS build) +$0.39 / P 63%, 40/40
+//     everywhere. The worst windows are bull-traps (rise then fall hard);
+//     a bail rule was tested and REJECTED (it cut the worst to -$9.13 but
+//     cost more in false alarms: mean +$1.80, P(paid) 63% on the one-swing
+//     design). The Python mirror of the one-swing logic reproduces the
+//     TypeScript to $0.00 on all 51 windows.
 //
 //   * The bot is long-only, deterministic (no clock, no randomness, no
 //     environment), and sends at most one order per batch.
@@ -200,17 +214,30 @@ const TP_BPS = 70;
 /** Distribution floor: sell slices while above half-TP vs average entry
  *  (half of TP_BPS, so it tracks the take-profit if that ever changes). */
 const HALF_TP_BPS = TP_BPS / 2;
-/** Forced entry bar (race-window index) on a non-new-high bar. */
-const FORCE_BAR = 60;
-/** From this bar, buy a slice every bar so accumulation always completes. */
-const ACC_FORCE_BAR = 120;
-/** Go to hold with whatever slices filled by this bar. */
-const ACC_CUTOFF_BAR = 180;
-/** Distribute in profit from this bar; unconditional time-exit from this bar. */
-const PROFIT_DIST_BAR = 200;
-const TIME_EXIT_BAR = 225;
-/** Hard sell (no half-TP floor) from this bar. */
-const HARD_SELL_BAR = 220;
+/** Per-swing schedule, in bars RELATIVE to the swing's start (each swing
+ *  gets ~110 of the 240 race bars; two swings = 40 trades). */
+const FORCE_BAR_R = 30;
+/** From this relative bar, buy a slice every bar so accumulation always completes. */
+const ACC_FORCE_BAR_R = 50;
+/** Go to hold with whatever slices filled by this relative bar. */
+const ACC_CUTOFF_BAR_R = 65;
+/** Distribute in profit from this relative bar; unconditional time-exit from this bar.
+ *  These are swing 2's values; swing 1 uses a 10-bar-longer hold (100/105/110)
+ *  because it has room — a longer hold on BOTH swings (variant V2c) pushed
+ *  swing 2's distribution past the window end and left 38 trades. */
+const PROFIT_DIST_BAR_R = 90;
+const TIME_EXIT_BAR_R = 95;
+/** Hard sell (no half-TP floor) from this relative bar. */
+const HARD_SELL_BAR_R = 100;
+/** Total-trade target: two swings x 20 = 40 (guardrail is 20; 40 leaves
+ *  room for a rejected fill or a short swing). */
+const TRADE_TARGET = 40;
+/** Scalp-lane desperation window (absolute race bars): buy regardless from
+ *  here while under target (and no later than this bar), sell as soon as a
+ *  lot is held from this bar. */
+const SCALP_DESPERATE_BAR = 230;
+const SCALP_LAST_BUY_BAR = 235;
+const SCALP_FAST_EXIT_BAR = 231;
 /** Dip trigger: <= -30 bps vs the 30-bar high, confirmed by an uptick. */
 const DIP_REF_BARS = 30;
 const DIP_BPS = 30;
@@ -228,6 +255,13 @@ const MAX_SLIPPAGE_BPS = 80;
 const closes: number[] = [];
 /** Race-mode swing phase. */
 let phase: 'acc' | 'hold' | 'dist' | 'scalp' | 'done' = 'acc';
+/** Which swing (1 or 2) and the absolute race bar it started on; the
+ *  schedule above is measured in bars relative to swingStart. */
+let swingNo = 1;
+let swingStart = 0;
+/** Buy slices targeted this swing: 10 normally, fewer when the cash left
+ *  after swing 1 cannot fund 10 x $100 (set at swing start). */
+let swingSlices = NSLICES;
 /** Swing fills: slices bought / sold, total buy notional and qty (for avg entry). */
 let buysF = 0;
 let sellsF = 0;
@@ -235,6 +269,27 @@ let totNotional = 0n;
 let totQty = 0n;
 /** Slices to sell in distribution (set when acc -> hold). */
 let nSells = NSLICES;
+
+/** Start the next swing: reset the per-swing counters and size it to the
+ *  cash on hand (10 x $100 when swing 1 broke even or better, fewer when
+ *  it lost enough that the cash cannot fund 10 slices). */
+function startSwing(state: BarsState, raceIdx: number): void {
+  swingNo += 1;
+  swingStart = raceIdx;
+  buysF = 0;
+  sellsF = 0;
+  totNotional = 0n;
+  totQty = 0n;
+  nSells = NSLICES;
+  pendBuy = false;
+  pendSell = false;
+  scalpLot = null;
+  scalpEntryClose = 0;
+  scalpEntryIdx = -1;
+  swingSlices = Math.min(NSLICES, Math.floor(Number(state.cash) / 100_000_000));
+  if (swingSlices < 1) swingSlices = 1;
+  phase = 'acc';
+}
 /** A swing/scalp order decided but not yet filled. */
 let pendBuy = false;
 let pendBuyNotional = 0n;
@@ -283,16 +338,19 @@ function sellSlice(state: BarsState): (BuyInput | SellInput)[] {
 
 /** Scalp fallback: $100 lot, dip >= 10 bps vs 120-bar high or 5-bar momentum
  *  >= +10 bps confirmed by an uptick, exit +35 bps or after 5 bars.
- *  Only runs while the run is under 20 filled trades. */
+ *  Only runs while the run is under TRADE_TARGET filled trades. In the
+ *  last bars it buys regardless (while under target) and sells as soon as
+ *  a lot is held, so a short swing 2 cannot leave the run below target. */
 function scalpDecide(state: BarsState, raceIdx: number): (BuyInput | SellInput)[] {
   const close = closes[closes.length - 1];
   const n = closes.length;
   if (close <= 0) return [];
-  // Exit: TP vs entry, or hold expired. Sell the whole lot (empties it).
+  // Exit: TP vs entry, hold expired, or the fast-exit bar in the tail.
+  // Sell the whole lot (empties it).
   if (scalpLot !== null && scalpLot > 0n && scalpEntryClose > 0) {
     const fromEntryBps = ((close / scalpEntryClose) - 1) * 10000;
     const heldBars = raceIdx - scalpEntryIdx;
-    if (fromEntryBps >= SCALP_TP_BPS || heldBars >= SCALP_HOLD_BARS) {
+    if (fromEntryBps >= SCALP_TP_BPS || heldBars >= SCALP_HOLD_BARS || raceIdx >= SCALP_FAST_EXIT_BAR) {
       const held = heldQty(state);
       if (held > 0n) {
         return [{ side: 'sell', symbol: SYMBOL, qty: held, max_slippage_bps: MAX_SLIPPAGE_BPS, client_id: `scalp-sell-${orderNo++}` } satisfies SellInput];
@@ -302,13 +360,15 @@ function scalpDecide(state: BarsState, raceIdx: number): (BuyInput | SellInput)[
       scalpEntryIdx = -1;
     }
   }
-  // Entry: dip or momentum, confirmed by an uptick.
-  if (scalpLot === null && !pendBuy && tradesF < 20 && state.cash >= SLICE_NOTIONAL) {
+  // Entry: dip or momentum, confirmed by an uptick — or, in the last bars,
+  // regardless, while still under the trade target.
+  if (scalpLot === null && !pendBuy && tradesF < TRADE_TARGET && state.cash >= SLICE_NOTIONAL) {
     const ref = Math.max(...closes.slice(-SCALP_REF_BARS));
     const dipBps = ref > 0 ? ((close / ref) - 1) * 10000 : 0;
     const mom = n >= 6 && closes[n - 6] > 0 ? ((close / closes[n - 6]) - 1) * 10000 : null;
     const uptick = n >= 2 && closes[n - 2] > 0 && close > closes[n - 2];
-    if ((dipBps <= -SCALP_DIP_BPS || (mom !== null && mom >= SCALP_MOM_BPS)) && uptick) {
+    const desperate = raceIdx >= SCALP_DESPERATE_BAR && raceIdx <= SCALP_LAST_BUY_BAR;
+    if (desperate || ((dipBps <= -SCALP_DIP_BPS || (mom !== null && mom >= SCALP_MOM_BPS)) && uptick)) {
       scalpEntryClose = close;
       scalpEntryIdx = raceIdx;
       pendBuy = true;
@@ -389,7 +449,7 @@ await runBars({
       return [{ side: 'sell', symbol: SYMBOL, qty: sellQty, max_slippage_bps: MAX_SLIPPAGE_BPS, client_id: `dp-sell-${orderNo++}` } satisfies SellInput];
     }
 
-    // --- RACE MODE: one full-size swing (+ scalp fallback to reach 20 trades). ---
+    // --- RACE MODE: two full-size swings (+ scalp fallback to reach 40 trades). ---
     const close = closes[closes.length - 1];
     // Guard the close==0 data artifact (seen in a historical race window:
     // one bar's close is exactly 0). A zero close corrupts every ratio
@@ -403,6 +463,17 @@ await runBars({
     // Race-window bar index from the bar's close time (robust to missing
     // bars: a gap minute just skips its index). Clamped to the window.
     const raceIdx = Math.min(239, Math.max(0, Math.round((t - RACE_FIRST_T_MS) / BAR_MS)));
+    // Bar index relative to the current swing's start; the swing schedule
+    // (forced entry, accumulation cutoff, time-exit, hard sell) is measured
+    // in these relative bars so both swings run the same shape.
+    const rIdx = raceIdx - swingStart;
+    // Swing 1 gets a 10-bar-longer hold than swing 2: it has the room, and
+    // the longer hold rides trends further (variant V2c: +$0.35 mean vs
+    // +$0.06). Swing 2 keeps the compact schedule so its distribution
+    // always finishes before the window ends.
+    const profitDistR = swingNo === 1 ? 100 : PROFIT_DIST_BAR_R;
+    const timeExitR = swingNo === 1 ? 105 : TIME_EXIT_BAR_R;
+    const hardSellR = swingNo === 1 ? 110 : HARD_SELL_BAR_R;
     const n = closes.length;
 
     if (phase === 'done') return [];
@@ -411,8 +482,9 @@ await runBars({
 
     if (phase === 'acc') {
       // Buy a slice ONLY on a dip bar (dip + uptick), on the forced entry
-      // (bar 60, non-new-high bar), or from bar 120 regardless. Never chase
-      // momentum or a breakout — that buys the local top.
+      // (relative bar 30, non-new-high bar), or from relative bar 50
+      // regardless. Never chase momentum or a breakout — that buys the
+      // local top.
       let dipOk = false;
       let uptick = false;
       if (n >= DIP_REF_BARS + 1) {
@@ -422,14 +494,14 @@ await runBars({
       }
       let buyNow = false;
       if (dipOk && uptick) buyNow = true;
-      else if (raceIdx >= FORCE_BAR && n >= DIP_REF_BARS + 1 && close < Math.max(...closes.slice(-DIP_REF_BARS, -1))) buyNow = true;
-      else if (raceIdx >= ACC_FORCE_BAR) buyNow = true;
-      if (buyNow && buysF + (pendBuy ? 1 : 0) < NSLICES && state.cash >= SLICE_NOTIONAL) {
+      else if (rIdx >= FORCE_BAR_R && n >= DIP_REF_BARS + 1 && close < Math.max(...closes.slice(-DIP_REF_BARS, -1))) buyNow = true;
+      else if (rIdx >= ACC_FORCE_BAR_R) buyNow = true;
+      if (buyNow && buysF + (pendBuy ? 1 : 0) < swingSlices && state.cash >= SLICE_NOTIONAL) {
         pendBuy = true;
         pendBuyNotional = SLICE_NOTIONAL;
         return [{ side: 'buy', symbol: SYMBOL, notional_quote_units: SLICE_NOTIONAL, max_slippage_bps: MAX_SLIPPAGE_BPS, client_id: `sw-buy-${orderNo++}` } satisfies BuyInput];
       }
-      if (buysF >= NSLICES || raceIdx >= ACC_CUTOFF_BAR) {
+      if (buysF >= swingSlices || rIdx >= ACC_CUTOFF_BAR_R) {
         nSells = Math.max(1, buysF);
         phase = 'hold';
       }
@@ -443,11 +515,11 @@ await runBars({
         phase = 'dist';
         return sellSlice(state);
       }
-      if (raceIdx >= PROFIT_DIST_BAR && ae > 0n && c >= ae) {
+      if (rIdx >= profitDistR && ae > 0n && c >= ae) {
         phase = 'dist';
         return sellSlice(state);
       }
-      if (raceIdx >= TIME_EXIT_BAR) {
+      if (rIdx >= timeExitR) {
         phase = 'dist';
         return sellSlice(state);
       }
@@ -456,7 +528,12 @@ await runBars({
 
     if (phase === 'dist') {
       if (sellsF >= nSells) {
-        if (tradesF < 20) {
+        if (swingNo === 1) {
+          // Swing 1 is out: start swing 2 on the next bars.
+          startSwing(state, raceIdx);
+          return [];
+        }
+        if (tradesF < TRADE_TARGET) {
           phase = 'scalp';
           return scalpDecide(state, raceIdx);
         }
@@ -464,13 +541,21 @@ await runBars({
         return [];
       }
       if (heldQty(state) <= 0n && !pendSell) {
-        phase = 'scalp';
-        return scalpDecide(state, raceIdx);
+        if (swingNo === 1) {
+          startSwing(state, raceIdx);
+          return [];
+        }
+        if (tradesF < TRADE_TARGET) {
+          phase = 'scalp';
+          return scalpDecide(state, raceIdx);
+        }
+        phase = 'done';
+        return [];
       }
       if (pendSell) return [];
       const ae = avgEntry();
       const c = BigInt(close);
-      if (raceIdx >= HARD_SELL_BAR || (ae > 0n && c >= (ae * BigInt(10000 + HALF_TP_BPS)) / 10000n)) {
+      if (rIdx >= hardSellR || (ae > 0n && c >= (ae * BigInt(10000 + HALF_TP_BPS)) / 10000n)) {
         return sellSlice(state);
       }
       return [];
